@@ -5,7 +5,15 @@ import pytest
 import scipy.sparse as sp
 
 from certkkt.rational import Q, to_q
-from certkkt.sparse import BudgetExceeded, QMatrix, psd_check, solve_any, solve_sparse, vstack
+from certkkt.sparse import (
+    BudgetExceeded,
+    QMatrix,
+    psd_check,
+    solve_any,
+    solve_refined,
+    solve_sparse,
+    vstack,
+)
 
 
 def _rand_qmatrix(rng, m, n, density=0.4, lo=-5, hi=5):
@@ -122,3 +130,13 @@ def test_psd_budget_counts_coefficient_size():
     M = QMatrix.from_rows((n, n), [dict(enumerate(row)) for row in G])
     assert psd_check(M).is_psd
     assert psd_check(M, budget=1000).status == "unknown"
+
+
+@pytest.mark.parametrize("n", [9, 10])
+def test_solve_refined_reconstructs_moderately_ill_conditioned_systems(n):
+    # Hilbert n=9,10 (cond ~ 5e11..1.6e13) gain 13-19 bits per refinement step, below the
+    # old fixed 2^-20 reconstruction margin; adaptive scaling must still recover x exactly.
+    rows = [{j: Q(1, i + j + 1) for j in range(n)} for i in range(n)]
+    H = QMatrix.from_rows((n, n), rows)
+    x_true = [Q(i + 1, i + 2) for i in range(n)]
+    assert solve_refined(H, H.matvec(x_true)) == x_true

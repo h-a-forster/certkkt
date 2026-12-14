@@ -127,3 +127,32 @@ def test_rank_prefers_small_residuals_over_useless_one_sided_certificates():
     assert (one_sided.level, near.level) == ("dual_feasible", "residuals")
     assert near.rank() < one_sided.rank()
     assert certify(p, [Q(1, 2), Q(1, 2)], [1, 0, 0]).rank() < near.rank()
+
+
+def test_psd_unknown_cache_retries_with_larger_budget():
+    # Non-diagonally-dominant PSD matrix: P = [[1, 2], [2, 5]].
+    p = make_problem(
+        A=[[-1, 0], [0, -1]],
+        b=[0, 0],
+        cones=[("nonneg", 2)],
+        q=[0, 0],
+        P=[[1, 2], [2, 5]],
+    )
+    low = certify(p, [0, 0], [0, 0], psd_budget=0)
+    assert low.psd == "unknown" and low.level == "primal_feasible"
+    # Retrying with a larger budget must re-check P instead of sticking to "unknown".
+    full = certify(p, [0, 0], [0, 0])
+    assert full.psd == "psd" and full.level == "optimal"
+
+
+def test_weighted_min_norm_handles_subnormal_residuals_without_warning():
+    import warnings
+
+    from certkkt.repair import Limits, weighted_min_norm
+
+    rows = [{0: Q(1), 1: Q(1)}]
+    tiny = Q(1, 10**350)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        d = weighted_min_norm(rows, [tiny], {0: 1.0, 1: 1.0}, Limits())
+    assert d is not None and d.get(0, Q(0)) + d.get(1, Q(0)) == tiny

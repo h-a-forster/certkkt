@@ -58,6 +58,11 @@ def test_fixture_uses_command_line_eps(certkkt):
     certkkt.assert_certified(lp(), [0.5, 0.5 - 1e-8], [1, 0, 0])
     with pytest.raises(AssertionError):
         certkkt.assert_certified(lp(), [0.5, 0.5 - 1e-5], [1, 0, 0])
+    # Fixture assert_level matches testing.assert_level (default level + repair_first).
+    x, z = np.array([0.5 + 1e-12, 0.5 - 1e-12]), np.array([1.0, 1e-15, 0.0])
+    assert certkkt.assert_level(lp(), x, z).level == "optimal"
+    with pytest.raises(AssertionError):
+        certkkt.assert_level(lp(), x, z, "optimal", repair_first=False)
 
 
 def test_plugin_does_not_import_certkkt_into_other_sessions(tmp_path):

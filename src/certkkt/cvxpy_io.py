@@ -28,7 +28,7 @@ def from_cvxpy(problem: Any, name: str = "cvxpy") -> Instance:
 
     data, _chain, _inv = problem.get_problem_data(cp.CLARABEL)
     dims = data["dims"]
-    if dims.psd or dims.exp or getattr(dims, "p3d", None):
+    if dims.psd or dims.exp or getattr(dims, "p3d", None) or getattr(dims, "pnd", None):
         raise ValueError("only zero, nonnegative and second-order cones are supported")
     cones: list[Cone] = []
     if dims.zero:
@@ -44,6 +44,7 @@ def from_cvxpy(problem: Any, name: str = "cvxpy") -> Instance:
     if (abs(P - P.T)).nnz:  # cvxpy may hand over one triangle: symmetrise it
         P = sp.csr_array(sp.triu(P) + sp.triu(P, 1).T)
     offset = _offset(data)
+    sense = -1 if isinstance(problem.objective, cp.Maximize) else 1
     prob = make_problem(
         A=A,
         b=np.asarray(data["b"], dtype=np.float64),
@@ -52,6 +53,7 @@ def from_cvxpy(problem: Any, name: str = "cvxpy") -> Instance:
         P=P,
         r=offset,
         name=name,
+        objective_sign=sense,
     )
     return Instance(problem=prob, source="cvxpy", meta={"cvxpy_dims": str(dims)})
 
@@ -62,7 +64,7 @@ def _offset(data: dict[str, Any]) -> float:
         return 0.0
     out = pp.apply_parameters(quad_obj="P" in data and data["P"] is not None)
     d = out[2] if len(out) == 5 else out[1]
-    return float(np.asarray(d))
+    return float(np.asarray(d).item())
 
 
 __all__ = ["from_cvxpy"]

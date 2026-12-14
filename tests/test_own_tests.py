@@ -92,6 +92,17 @@ def test_highs_gate_evaluated_is_bound_and_sign_feasibility():
     x[j] = lo[j] - 2e-7
     t = own_test(_with_output(res, col_value=x))
     assert t.passes is False and t.binding == "primal feasibility"
+    # A violation within tol_p (0 < violation <= 1e-7) still passes, and must be reported
+    # as its exact magnitude rather than suppressed to 0.0.
+    p1 = make_problem(
+        A=[[-1]], b=[0], cones=[("nonneg", 1)], q=[1], P=[[2]]
+    )  # min x^2 + x s.t. x >= 0 (opt x = 0, active lower bound)
+    r1 = _solve("highs", Instance(problem=p1))
+    assert r1.status == "optimal"
+    t_small = own_test(_with_output(r1, col_value=np.array([-5e-8])))
+    p_crit = next(c for c in t_small.criteria if c.name == "primal feasibility")
+    assert t_small.passes is True
+    assert p_crit.value == pytest.approx(5e-8, rel=1e-6)
 
 
 def test_osqp_primal_rule_is_decided_only_when_every_internal_iterate_agrees():

@@ -390,3 +390,53 @@ def test_study_refuses_to_start_without_a_solver(tmp_path, data_root, monkeypatc
 def test_plan_rejects_unknown_suite(tmp_path):
     with pytest.raises(ValueError):
         study.plan(study.PROFILES["quick"], ("nope",), tmp_path)
+
+
+def test_stats_reject_invalid_inputs():
+    with pytest.raises(ValueError):
+        mcnemar_exact(-1, 5)
+    with pytest.raises(ValueError):
+        mcnemar_exact(2, -3)
+    with pytest.raises(ValueError):
+        holm([-0.01, 0.5])
+    with pytest.raises(ValueError):
+        holm([0.2, 1.5])
+    with pytest.raises(ValueError):
+        quantile([1.0, 2.0], -0.1)
+    with pytest.raises(ValueError):
+        quantile([1.0, 2.0], 1.1)
+
+
+def test_report_handles_nonfinite_residuals_and_tolerance_only_runs():
+    from certkkt.report import float_disagrees, repaired_ok
+
+    inf_rec = {
+        "key": "s/i/x/1e-6",
+        "suite": "s",
+        "solver": "x",
+        "instance": "i",
+        "tol": "1e-6",
+        "outcome": "certified",
+        "as_is": {"max_rel": math.inf, "rel_gap": math.inf, "psd": "zero", "level": "residuals"},
+        "best": {"max_rel": math.inf, "level": "bounded"},
+        "float": {"rel_primal": math.inf, "rel_dual": 0.0, "rel_gap": 0.0},
+    }
+    assert not asis_ok(inf_rec, "1e-6")
+    assert not repaired_ok(inf_rec, "1e-6")
+    assert not float_disagrees(inf_rec, "1e-6")
+    ok_rec = {
+        "key": "s/j/x/1e-6",
+        "suite": "s",
+        "solver": "x",
+        "instance": "j",
+        "tol": "1e-6",
+        "outcome": "certified",
+        "as_is": {"max_rel": 1e-9, "rel_gap": 1e-10, "psd": "zero", "level": "residuals"},
+        "best": {"max_rel": 0.0, "level": "optimal"},
+        "float": {"rel_primal": 1e-9, "rel_dual": 1e-10, "rel_gap": 1e-10},
+    }
+    # Tolerance-only report (no tol=="default" records) still reports float vs exact & levels.
+    text = markdown([inf_rec, ok_rec])
+    assert "Float64 and exact evaluation" in text
+    assert "Certificate level as returned (as-is)" in text
+    assert "Best certificate after repair, s:" in text

@@ -144,6 +144,15 @@ def test_cvxpy_problem_round_trip():
     assert np.isclose(res.objective, prob.value, rtol=1e-6, atol=1e-7)
     cert = certify(inst.problem, res.x, res.z)
     assert cert.certified_at("1e-6")
+    # Maximisation is negated into canonical minimisation and records objective_sign = -1.
+    y = cp.Variable(2)
+    pmax = cp.Problem(cp.Maximize(y[0] + 2 * y[1] + 5), [y >= 0, y <= 1])
+    pmax.solve(solver=cp.CLARABEL)
+    imax = from_cvxpy(pmax)
+    assert imax.problem.objective_sign == -1
+    rmax = _available("clarabel").solve(imax)
+    assert rmax.status == "optimal"
+    assert np.isclose(-rmax.objective, pmax.value, rtol=1e-6, atol=1e-7)
 
 
 @pytest.mark.parametrize("name", ["clarabel", "ecos"])

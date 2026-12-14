@@ -43,8 +43,14 @@ import scipy.sparse.linalg as spla
 
 from certkkt.certify import Certificate, certify, psd_status
 from certkkt.problem import ConicProblem
-from certkkt.rational import ZERO, Q, snap, sqrt_up, to_q
-from certkkt.sparse import DEFAULT_BUDGET, BudgetExceeded, check_deadline, solve_sparse
+from certkkt.rational import ZERO, Q, _nearest, snap, sqrt_up, to_q
+from certkkt.sparse import (
+    DEFAULT_BUDGET,
+    BudgetExceeded,
+    _floor_log2,
+    check_deadline,
+    solve_sparse,
+)
 
 METHODS = ("as_is", "fixed", "snapped", "active_set", "interior")
 #: Default order: the method most likely to give the strongest certificate first, so it
@@ -234,6 +240,8 @@ def weighted_min_norm(
     the largest weights. Returns None if the system is inconsistent.
     """
     k = len(rows)
+    if k == 0:
+        return {}
     cols = sorted(weights)
     pos = {j: t for t, j in enumerate(cols)}
     ri, ci, vals = [], [], []
@@ -263,15 +271,15 @@ def weighted_min_norm(
         if prev is not None and rmax * 4 > prev:
             break  # refinement stalled
         prev = rmax
-        scale = float(rmax)
-        rf = np.array([float(v) for v in resid]) / scale
-        step = dv * (R.T @ lu.solve(rf)) * scale
+        scale = Q(2) ** _floor_log2(rmax)
+        rf = np.array([_nearest(v / scale) for v in resid], dtype=np.float64)
+        step = dv * (R.T @ lu.solve(rf))
         if not np.isfinite(step).all():
             break
         for t, v in enumerate(step.tolist()):
             if v:
                 j = cols[t]
-                d[j] = d.get(j, ZERO) + to_q(v)
+                d[j] = d.get(j, ZERO) + to_q(v) * scale
         resid = _residual(rows, rhs, d)
     check_deadline(lim.deadline)
     if not any(resid):

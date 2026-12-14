@@ -53,11 +53,17 @@ class CertkktFixture:
         )
 
     def assert_level(
-        self, problem: ConicProblem, x: Sequence[Any], z: Sequence[Any] | None, level: str
+        self,
+        problem: ConicProblem,
+        x: Sequence[Any],
+        z: Sequence[Any] | None,
+        level: str = "bounded",
+        *,
+        repair_first: bool = True,
     ) -> Certificate:
         from certkkt import testing
 
-        return testing.assert_level(problem, x, z, level)
+        return testing.assert_level(problem, x, z, level, repair_first=repair_first)
 
     def assert_primal_feasible(
         self, problem: ConicProblem, x: Sequence[Any], *, eps: str | float | None = None

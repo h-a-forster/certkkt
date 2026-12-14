@@ -694,7 +694,7 @@ def _rerun_own_tests_here(
         for r in recs:
             t0 = time.perf_counter()
             res = get_adapter(r["solver"]).solve(inst, dict(r["result"]["settings"]))
-            new = res.to_dict()
+            new = _finite(res.to_dict())
             mismatch = [k for k in REPRODUCE_FIELDS if new.get(k) != r["result"].get(k)]
             out: dict[str, Any] = {
                 "key": r["key"],
@@ -806,7 +806,7 @@ def _drive(work: queue.Queue, profile: Profile, data_root: Path, sink: _Sink) ->
                     if conn.poll(max(0.0, deadline - time.monotonic())):
                         try:
                             rec = conn.recv()
-                        except EOFError:
+                        except (EOFError, OSError):
                             rec = None
                         if rec is not None and rec.pop("partial", False):
                             partial[rec["key"]] = rec
@@ -833,11 +833,13 @@ def _drive(work: queue.Queue, profile: Profile, data_root: Path, sink: _Sink) ->
                     )
                     proc.kill()
                     proc.join()
+                    conn.close()
                     proc, conn = _spawn(data_root)
                     break  # resend the remaining units to the fresh worker
     finally:
         with contextlib.suppress(BrokenPipeError, OSError):
             conn.send(None)
+        conn.close()
         proc.join(timeout=10)
         if proc.is_alive():
             proc.kill()

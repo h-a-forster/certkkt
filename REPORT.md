@@ -53,6 +53,8 @@ intervals, see section 6):
 | SCS | 22/40 = 55% [40, 69] | 40/40 | 0/40 = 0% [0, 9] | 10/40 (1e-4) | 16/40 = 40% [26, 55] | 7/40 = 18% [9, 32] |
 | OSQP | 19/40 = 48% [33, 63] | 33/40 | 0/33 = 0% [0, 10]; 29 undetermined | 12/33 (1e-3) | 3/40 = 8% [3, 20] | 0/40 = 0% [0, 9] |
 
+![Maros-Meszaros QP defaults overview](docs/figures/mm_solvers_overview.png)
+
 "Exact optimum" means the repairs found an exactly feasible primal-dual pair with gap
 exactly zero (an exact rational optimum). "Broke its own stopping rule": the solver
 claimed optimal, yet its returned output fails a condition of the test it stops on
@@ -93,8 +95,11 @@ default tolerance; "certified at eps" means all three are at most eps.
    margins are small where the solver checks often: the largest value/threshold ratio is
    0.994 (OSQP), 0.974 (SCS), 0.924 (HiGHS) and 0.853 (Clarabel) on Maros-Meszaros (for
    OSQP's primal residual, at the nearest admissible iterate). The solvers' own float
-   reports of the same quantities differ from the exact values by at most 0.4% of the
-   threshold, so exact arithmetic changes no verdict here either. As expected, the 5
+   reports of the same quantities differ from the exact values in the recorded snapshot
+   by at most 0.4% of the threshold (that 3.8e-3 maximum on `QSCTAP1` came from an earlier
+   bug in `_highs_failures` that clamped HiGHS primal violations `<= 1e-7` to 0.0, since
+   fixed; across all other 443 comparisons in the snapshot, the maximum difference is
+   6.2e-7 of the threshold), so exact arithmetic changes no verdict here either. As expected, the 5
    OSQP units that stopped on an iteration cap or claimed dual infeasibility fail its
    rule; of the 3 "inaccurate" units, Clarabel's passes the reduced one and OSQP's 2 pass
    it on dual residual and gap, primal undetermined.
@@ -136,6 +141,8 @@ default tolerance; "certified at eps" means all three are at most eps.
    `bounded`; the interior repair exhausted its 30 s budget on all four instances (20-44
    thousand nonzeros). Section 4 describes the second obstacle, found on nql30.
 
+![Float64 vs exact evaluation and certificate level transformation](docs/figures/float_vs_exact_and_levels.png)
+
 ### 2.1 How the own stopping rules were evaluated
 
 [src/certkkt/own_tests.py](src/certkkt/own_tests.py) re-implements each solver's
@@ -169,6 +176,8 @@ after the cell, how many of 6 meet the requested tolerance in certkkt's measure:
 | Clarabel | -7.6 [-7.9, -7.4] | -3.6 [-3.8, -3.4] (0/6) | -6.1 [-6.2, -5.7] (4/6) | -7.6 [-7.9, -7.4] (1/6) |
 | ECOS | -7.5 [-7.6, -7.3] | -3.6 [-3.9, -3.4] (2/6) | -5.4 [-5.7, -5.3] (1/6) | -7.5 [-7.6, -7.3] (0/6) |
 | SCS | -6.1 [-6.6, -4.7] | -6.1 [-6.6, -4.7] (6/6) | -7.1 [-9.7, -6.6] (5/6) | -9.2 [-10.1, -8.6] (5/6) |
+
+![Portfolio SOCP tolerance sweep and exact interior repair](docs/figures/portfolio_tol_sweep.png)
 
 - The default columns equal the solvers' documented defaults: Clarabel and ECOS default
   to 1e-8, SCS to 1e-4 (the records are identical), which checks the tolerance mapping.

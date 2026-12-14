@@ -156,3 +156,16 @@ def test_weighted_min_norm_handles_subnormal_residuals_without_warning():
         warnings.simplefilter("error", RuntimeWarning)
         d = weighted_min_norm(rows, [tiny], {0: 1.0, 1: 1.0}, Limits())
     assert d is not None and d.get(0, Q(0)) + d.get(1, Q(0)) == tiny
+
+
+def test_weighted_min_norm_falls_back_when_splu_runs_out_of_memory(monkeypatch):
+    import scipy.sparse.linalg as spla
+
+    from certkkt.repair import Limits, weighted_min_norm
+
+    def oom(*_args, **_kwargs):
+        raise MemoryError("dense fill-in")
+
+    monkeypatch.setattr(spla, "splu", oom)
+    d = weighted_min_norm([{0: Q(1), 1: Q(1)}], [Q(1, 3)], {0: 1.0, 1: 1.0}, Limits())
+    assert d is not None and d.get(0, Q(0)) + d.get(1, Q(0)) == Q(1, 3)

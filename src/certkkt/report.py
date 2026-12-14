@@ -16,6 +16,8 @@ EXACT_LEVELS = ("optimal", "bounded")
 
 def _le(v: float, eps: str) -> bool:
     """v <= eps exactly; v is a rounded-up upper bound and eps an exact decimal string."""
+    if not math.isfinite(v):
+        return False
     return Fraction(v) <= Fraction(eps)
 
 
@@ -177,6 +179,8 @@ def markdown(records: list[dict[str, Any]], title: str = "certkkt study") -> str
             lines.append("| " + " | ".join(cells) + " |")
         lines.append("")
         lines += _paired(default)
+
+    if records:
         comparable = [r for r in records if float_max_rel(r) is not None]
         for eps in EPS:
             dis = [r for r in comparable if float_disagrees(r, eps)]
@@ -187,14 +191,17 @@ def markdown(records: list[dict[str, Any]], title: str = "certkkt study") -> str
                 + ("" if len(dis) <= 10 else ", ...")
                 + "."
             )
-        if comparable:
+        finite_comp = [
+            r for r in comparable if math.isfinite(float_max_rel(r)) and math.isfinite(asis_rel(r))
+        ]
+        if finite_comp:
             ratio = max(
                 abs(math.log10(max(float_max_rel(r), 1e-300) / max(asis_rel(r), 1e-300)))
-                for r in comparable
+                for r in finite_comp
             )
-            diff = max(abs(float_max_rel(r) - asis_rel(r)) for r in comparable)
+            diff = max(abs(float_max_rel(r) - asis_rel(r)) for r in finite_comp)
             near = ", ".join(
-                f"{sum(float(e) / 2 <= asis_rel(r) <= 2 * float(e) for r in comparable)} of {e}"
+                f"{sum(float(e) / 2 <= asis_rel(r) <= 2 * float(e) for r in finite_comp)} of {e}"
                 for e in EPS
             )
             lines.append(

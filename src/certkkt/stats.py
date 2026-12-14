@@ -36,6 +36,8 @@ def fmt_share(k: int, n: int) -> str:
 
 def mcnemar_exact(b: int, c: int) -> float:
     """Two-sided exact McNemar p-value from the discordant counts b and c."""
+    if b < 0 or c < 0:
+        raise ValueError(f"discordant counts must be nonnegative, got b={b}, c={c}")
     n = b + c
     if n == 0:
         return 1.0
@@ -48,6 +50,9 @@ def holm(pvalues: list[float]) -> list[float]:
 
     NaN entries stay NaN and do not count toward the family size.
     """
+    for p in pvalues:
+        if not math.isnan(p) and not 0.0 <= p <= 1.0:
+            raise ValueError(f"p-value must be in [0, 1] or NaN, got {p!r}")
     kept = [i for i, p in enumerate(pvalues) if not math.isnan(p)]
     m = len(kept)
     out = [math.nan] * len(pvalues)
@@ -62,6 +67,8 @@ def quantile(values: list[float], q: float) -> float:
     """Linear-interpolation quantile (type 7) of a non-empty list."""
     if not values:
         raise ValueError("empty list")
+    if not 0.0 <= q <= 1.0:
+        raise ValueError(f"quantile q must be in [0, 1], got {q!r}")
     s = sorted(values)
     pos = (len(s) - 1) * q
     lo = math.floor(pos)

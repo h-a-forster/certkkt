@@ -202,6 +202,22 @@ def test_cbf_float_reader_matches_the_exact_reader(tmp_path):
     assert fd.r == want.r
 
 
+@pytest.mark.parametrize(
+    "edit, match",
+    [
+        (lambda t: t.replace("MIN", "BOGUS"), "objective sense"),
+        (lambda t: t.replace("0 1\nACOORD", "-1 1\nACOORD"), "OBJACOORD"),
+        (lambda t: t.replace("0 -1\n", "-1 -1\n"), "BCOORD"),
+        (lambda t: t.replace("CON\n5 2\nL= 1\nQR 4", "CON\n2 2\nL= 1\nQR 1"), "rotated cone"),
+    ],
+)
+def test_cbf_float_reader_validates_sense_cones_and_indices(tmp_path, edit, match):
+    f = tmp_path / "bad.cbf"
+    f.write_text(edit(CBF))
+    with pytest.raises(FormatError, match=match):
+        read_cbf_float(f)
+
+
 def test_load_instance_reads_gzip(tmp_path):
     f = tmp_path / "tiny.qps.gz"
     f.write_bytes(gzip.compress(QPS.encode()))

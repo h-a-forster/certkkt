@@ -514,8 +514,10 @@ def solve_refined(
         cur = max_abs(r)
         if cur == 0:
             return x
-        # Rational reconstruction with a tolerance well below the last correction.
-        tol = max_abs(dq) / Q(2) ** 20
+        # Rational reconstruction: remaining error is roughly (cur / prev) * ||dq||, so
+        # scale the interval above it when refinement gains fewer than 20 bits per step.
+        step_tol = max(Q(1, 2**20), min(Q(1, 16), Q(16) * cur / prev))
+        tol = max_abs(dq) * step_tol
         if tol and (it & (it - 1) == 0 or it == max_iter):
             cand = [simplest_between(v - tol, v + tol) for v in x]
             ac = mat.matvec(cand)

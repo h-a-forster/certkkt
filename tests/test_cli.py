@@ -81,9 +81,67 @@ def test_require_eps_checks_every_repair_certificate(tmp_path):
 def test_malformed_require_eps_is_a_usage_error(tmp_path, lp_file):
     sol = tmp_path / "sol.json"
     sol.write_text(json.dumps({"x": [0.5, 0.5], "z": [1, 0, 0]}))
-    with pytest.raises(SystemExit) as exc:
-        main(["certify", str(lp_file), str(sol), "--require-eps", "1e-6x"])
-    assert exc.value.code == 2
+    for bad in ("1e-6x", "-1e-6"):
+        with pytest.raises(SystemExit) as exc:
+            main(["certify", str(lp_file), str(sol), "--require-eps", bad])
+        assert exc.value.code == 2
+
+
+def test_empty_boxed_dual_list_is_rejected_not_zero_filled(tmp_path, lp_file):
+    # LP1 has 1 row and 2 columns: an explicit empty y_row must fail length validation.
+    sol = tmp_path / "sol.json"
+    sol.write_text(json.dumps({"x": [0.5, 0.5], "y_row": [], "y_col": [0, 0]}))
+    with pytest.raises(ValueError, match="wrong length"):
+        main(["certify", str(lp_file), str(sol)])
+
+
+def test_study_report_json_creates_parent_dirs(tmp_path):
+    units = tmp_path / "units.jsonl"
+    rec = {
+        "key": "mm/T/clarabel/default",
+        "suite": "mm",
+        "instance": "T",
+        "solver": "clarabel",
+        "tol": "default",
+        "outcome": "certified",
+        "result": {"status": "optimal"},
+        "as_is": {"max_rel": 1e-9, "psd": "zero", "level": "residuals"},
+        "best": {"max_rel": 0.0, "level": "optimal"},
+    }
+    units.write_text(json.dumps(rec) + "\n", encoding="utf-8")
+    out_json = tmp_path / "nested" / "sub" / "summary.json"
+    assert main(["study", "report", "--units", str(units), "--json", str(out_json)]) == 0
+    assert json.loads(out_json.read_text(encoding="utf-8"))
+
+
+def test_save_solution_omits_nonfinite_dual_and_creates_parents(tmp_path, lp_file, monkeypatch):
+    import numpy as np
+
+    from certkkt.solvers import ADAPTERS
+    from certkkt.solvers.base import SolverResult
+
+    stub = SolverResult(
+        "clarabel", "0", "optimal", "Solved", x=np.array([0.5, 0.5]), z=np.array([np.nan, 0.0, 0.0])
+    )
+    monkeypatch.setattr(ADAPTERS["clarabel"], "available", lambda: True)
+    monkeypatch.setattr(ADAPTERS["clarabel"], "solve", lambda *a, **k: stub)
+    saved = tmp_path / "nested" / "sol.json"
+    assert (
+        main(
+            [
+                "solve",
+                str(lp_file),
+                "--solver",
+                "clarabel",
+                "--no-repair",
+                "--save-solution",
+                str(saved),
+            ]
+        )
+        == 0
+    )
+    data = json.loads(saved.read_text(encoding="utf-8"))
+    assert data == {"x": [0.5, 0.5], "z": None}
 
 
 def test_fetch_only_accumulates_when_repeated():

@@ -288,11 +288,16 @@ def _parse_cbf_float(lines: Iterator[str]) -> tuple[FloatData, list[Cone]]:
         total, k = (int(t) for t in nxt(what).split())
         cones = []
         for _ in range(k):
-            name, dim = nxt(what).split()
+            name, dim_s = nxt(what).split()
             kind = _CONE_MAP.get(name)
             if kind is None:
                 raise FormatError(f"unsupported cone {name!r}")
-            cones.append((kind, int(dim)))
+            dim = int(dim_s)
+            if dim < 1:
+                raise FormatError("cone dimension must be positive")
+            if kind == "rsoc" and dim < 2:
+                raise FormatError(f"rotated cone of dimension {dim} < 2")
+            cones.append((kind, dim))
         if sum(d for _, d in cones) != total:
             raise FormatError(f"{what}: cone dimensions do not add up to {total}")
         return total, cones
@@ -303,7 +308,10 @@ def _parse_cbf_float(lines: Iterator[str]) -> tuple[FloatData, list[Cone]]:
             if int(nxt("VER").split()[0]) not in (1, 2, 3):
                 raise FormatError("unsupported CBF version")
         elif key == "OBJSENSE":
-            sense = 1 if nxt("OBJSENSE").split()[0].upper() == "MIN" else -1
+            tok = nxt("OBJSENSE").split()[0].upper()
+            if tok not in ("MIN", "MAX"):
+                raise FormatError(f"bad objective sense {tok!r}")
+            sense = 1 if tok == "MIN" else -1
         elif key == "VAR":
             n, var_cones = cone_list("VAR")
             obj = np.zeros(n)
@@ -314,7 +322,10 @@ def _parse_cbf_float(lines: Iterator[str]) -> tuple[FloatData, list[Cone]]:
                 raise FormatError("integer variables are not supported (continuous only)")
         elif key == "OBJACOORD":
             e = _coord_block(lines, int(nxt(key).split()[0]), 2, key)
-            np.add.at(obj, e[:, 0].astype(np.int64), e[:, 1])
+            oj = e[:, 0].astype(np.int64)
+            if e.size and (oj.min() < 0 or oj.max() >= n):
+                raise FormatError("OBJACOORD variable index out of range")
+            np.add.at(obj, oj, e[:, 1])
         elif key == "OBJBCOORD":
             obj_b = float(nxt(key).split()[0])
         elif key == "ACOORD":
@@ -333,7 +344,10 @@ def _parse_cbf_float(lines: Iterator[str]) -> tuple[FloatData, list[Cone]]:
         raise FormatError("ACOORD index out of range")
     a_con = sp.csr_array((acoo[:, 2], (ai, aj)), shape=(m, n))
     b_con = np.zeros(m)
-    np.add.at(b_con, bcoo[:, 0].astype(np.int64), bcoo[:, 1])
+    bi = bcoo[:, 0].astype(np.int64)
+    if bcoo.size and (bi.min() < 0 or bi.max() >= m):
+        raise FormatError("BCOORD index out of range")
+    np.add.at(b_con, bi, bcoo[:, 1])
     a_var = sp.identity(n, format="csr")
 
     # Each block holds M with s = T (M x + c); its canonical rows are -T M and rhs T c.

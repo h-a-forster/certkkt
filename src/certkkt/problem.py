@@ -353,6 +353,7 @@ def make_problem(
     P: Any = None,
     r: object = 0,
     name: str = "problem",
+    objective_sign: int = 1,
 ) -> ConicProblem:
     """Convenience constructor from dense/sparse floats, ints, strings or rationals.
 
@@ -370,7 +371,14 @@ def make_problem(
     qq = [to_q(v) for v in (q if q is not None else [0] * n)]
     cone_list = [c if isinstance(c, Cone) else Cone(c[0], int(c[1])) for c in cones]
     return ConicProblem(
-        P=Pq, q=qq, A=Aq, b=[to_q(v) for v in b], cones=cone_list, r=to_q(r), name=name
+        P=Pq,
+        q=qq,
+        A=Aq,
+        b=[to_q(v) for v in b],
+        cones=cone_list,
+        r=to_q(r),
+        name=name,
+        objective_sign=objective_sign,
     )
 
 

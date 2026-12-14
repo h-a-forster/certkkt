@@ -89,8 +89,14 @@ def cmd_solve(args: argparse.Namespace) -> int:
         print(f"no solution to certify: {res.message}", file=sys.stderr)
         return 1
     if args.save_solution:
-        Path(args.save_solution).write_text(
-            json.dumps({"x": res.x.tolist(), "z": None if res.z is None else res.z.tolist()})
+        out_path = Path(args.save_solution)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(
+            json.dumps(
+                {"x": res.x.tolist(), "z": res.z.tolist() if res.has_dual else None},
+                allow_nan=False,
+            ),
+            encoding="utf-8",
         )
     return _report(inst, res.x, res.z if res.has_dual else None, args)
 
@@ -121,8 +127,10 @@ def load_solution(path: Path, inst: Any) -> tuple[np.ndarray, np.ndarray | None]
     if "y_row" in data or "y_col" in data:
         if inst.origins is None or inst.boxed is None:
             raise ValueError("'y_row'/'y_col' need an MPS/QPS problem")
-        y_row = np.asarray(data.get("y_row") or np.zeros(inst.boxed.m), dtype=np.float64)
-        y_col = np.asarray(data.get("y_col") or np.zeros(inst.boxed.n), dtype=np.float64)
+        y_row_raw = data.get("y_row")
+        y_col_raw = data.get("y_col")
+        y_row = np.zeros(inst.boxed.m) if y_row_raw is None else np.asarray(y_row_raw, dtype=float)
+        y_col = np.zeros(inst.boxed.n) if y_col_raw is None else np.asarray(y_col_raw, dtype=float)
         if y_row.shape != (inst.boxed.m,) or y_col.shape != (inst.boxed.n,):
             raise ValueError("y_row/y_col have the wrong length")
         return x, boxed_duals_to_conic(inst.origins, y_row, y_col)
@@ -206,7 +214,9 @@ def cmd_study(args: argparse.Namespace) -> int:
     else:
         print(text)
     if args.json:
-        Path(args.json).write_text(json.dumps(summarise(records), indent=1) + "\n")
+        json_path = Path(args.json)
+        json_path.parent.mkdir(parents=True, exist_ok=True)
+        json_path.write_text(json.dumps(summarise(records), indent=1) + "\n", encoding="utf-8")
     return 0
 
 
@@ -289,13 +299,15 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _eps(text: str) -> str:
-    """Validate an exact decimal at parse time, before any solve or repair runs."""
+    """Validate a nonnegative exact decimal at parse time, before any solve or repair runs."""
     from certkkt.rational import to_q
 
     try:
-        to_q(text)
+        val = to_q(text)
     except (ValueError, TypeError):
         raise argparse.ArgumentTypeError(f"not an exact decimal: {text!r}") from None
+    if val < 0:
+        raise argparse.ArgumentTypeError(f"tolerance must be nonnegative: {text!r}")
     return text
 
 

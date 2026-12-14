@@ -448,9 +448,9 @@ def _highs_failures(
     ``None`` marks an infinite bound."""
     max_p, max_d = ZERO, ZERO
     for lo, up, v, du in zip(lower, upper, value, dual, strict=True):
-        if lo is not None and v < lo - tol_p:
+        if lo is not None and v < lo:
             max_p = max(max_p, lo - v)
-        if up is not None and v > up + tol_p:
+        if up is not None and v > up:
             max_p = max(max_p, v - up)
         if lo is None and up is None:
             di = abs(du)

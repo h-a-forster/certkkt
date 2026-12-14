@@ -187,9 +187,15 @@ def _short(v: Any | None, limit: int = 200) -> str | None:
 def psd_status(problem: ConicProblem, budget: int = PSD_BUDGET) -> str:
     """ "zero", "psd", "not_psd" or "unknown" (budget exhausted), cached in problem.meta."""
     status = problem.meta.get("psd_status")
-    if status is None:
+    if status is None or (
+        status == "unknown" and budget > problem.meta.get("psd_budget", PSD_BUDGET)
+    ):
         status = "zero" if problem.P.nnz == 0 else psd_check(problem.P, budget=budget).status
         problem.meta["psd_status"] = status
+        if status == "unknown":
+            problem.meta["psd_budget"] = budget
+        else:
+            problem.meta.pop("psd_budget", None)
     return status
 
 

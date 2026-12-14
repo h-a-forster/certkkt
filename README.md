@@ -4,7 +4,7 @@
 
 Floating-point conic and QP solvers report `"optimal"` when their own scaled residuals fall below solver-specific tolerances. In exact arithmetic, raw solver floats are rarely feasible on both sides (**0 of 243** solved units in the quick benchmark study). `certkkt` converts the problem data and primal-dual output to exact rationals, evaluates feasibility, cone membership, positive semidefiniteness of `P`, and the duality gap without rounding error, and repairs near-optimal floats into **machine-checked exact certificates**: either an exact rational optimum (`gap == 0`) or an exact feasible primal-dual pair bracketing the true optimum in `[dobj, pobj]`.
 
-> **Key empirical takeaway ([REPORT.md](REPORT.md)):** Exact arithmetic earns its place through **certificates, not residual verdicts**. Float64 evaluation agreed with exact arithmetic on **243/243** threshold decisions (`1e-4`, `1e-6`, `1e-8`), and **0** optimal-claiming solves broke their own stopping rule. Yet only exact repairs turn float output into proofs: **29/40** Maros-Meszaros QPs reached an exact rational optimum (all 29 from HiGHS output), and **72/72** portfolio SOCPs reached exact two-sided bounds (`bounded`).
+> **Key empirical takeaway ([REPORT.md](REPORT.md)):** Exact arithmetic earns its place through **certificates, not residual verdicts**. Float64 evaluation agreed with exact arithmetic on **243/243** quick-profile and **453/453** medium-profile solved units (`1e-4`, `1e-6`, `1e-8`). Yet only exact repairs turn float output into proofs: **29/40** quick and **60/116** medium Maros-Meszaros QPs reached an exact rational optimum (HiGHS leads both: **29/40** and **54/116**), and **72/72** portfolio SOCPs reached exact two-sided bounds (`bounded`). Evaluating each solver's own stopping rule on all 464 medium units surfaced **1 genuine violation**: HiGHS on `QFORPLAN` (`6.47x` its `1e-7` primal feasibility tolerance, masked by stale reported row activities).
 
 ## Quick benchmark snapshot
 
@@ -20,6 +20,21 @@ Maros-Meszaros subset at solver defaults (`n = 40` problems `<= 100 kB`, 30 s re
 *\*OSQP's primal condition depends on an internal iterate `z` it does not return and is undetermined on 29/33 optimal-claiming units (OSQP's own float report passes on all 29). On the 4 larger CBLIB SOCPs (20k–44k nonzeros), 0/12 units reached `bounded` within the 30 s quick repair budget.*
 
 ![Maros-Meszaros QP defaults overview](docs/figures/mm_solvers_overview.png)
+
+## Medium benchmark snapshot (`n = 116` Maros-Meszaros QPs)
+
+All 116 Maros-Meszaros QPs with `nnz(A) + nnz(P) <= 50 000` at solver defaults (`464` units, 60 s solver / 120 s hard limit; nominal 95% Wilson intervals — full breakdown in [REPORT.md](REPORT.md#7-medium-profile-116-maros-meszaros-qps-464-units) and [docs/results/medium.md](docs/results/medium.md)):
+
+| Solver | Exact optimum (after repair) | Repaired exact (`<= 1e-6`) | As-is certified (`1e-6`) | As-is (`1e-8`) | Claims optimal | Broke own stopping rule | Misses `certkkt` at own default tol |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **HiGHS** | **54/116 = 47%** [38, 56] | **56/116 = 48%** [39, 57] | 47/116 = 41% [32, 50] | 17/116 = 15% [9, 22] | 92/116 | **1/92** [0, 6]\*\* | 60/92 (`1e-7`) |
+| **Clarabel** | 40/116 = 34% [26, 44] | 50/116 = 43% [34, 52] | **91/116 = 78%** [70, 85] | **69/116 = 59%** [50, 68] | 107/116 | 0/107 [0, 3] | 38/107 (`1e-8`) |
+| **SCS** | 42/116 = 36% [28, 45] | 43/116 = 37% [29, 46] | 27/116 = 23% [17, 32] | 10/116 = 9% [5, 15] | 114/116 | 0/114 [0, 3] | 41/114 (`1e-4`) |
+| **OSQP** | 33/116 = 28% [21, 37] | 33/116 = 28% [21, 37] | 8/116 = 7% [4, 13] | 0/116 = 0% [0, 3] | 91/116 | 0/91 [0, 4]\* | 31/91 (`1e-3`) |
+
+*\*OSQP's primal condition is undetermined on 84/91 optimal-claiming units (OSQP's float report passes on all 84). \*\*HiGHS on `QFORPLAN` reported `9.31e-10` primal infeasibility via its returned row values while exact `A x` violates equality row 92 by `6.47e-7` (`6.47x` HiGHS's `1e-7` tolerance). All 57 timeouts occurred during repairs (keeping as-is and own-rule results); 0/453 float64-vs-exact threshold disagreements.*
+
+![Maros-Meszaros medium profile overview](docs/figures/medium_profile_overview.png)
 
 ## Features
 
@@ -110,13 +125,14 @@ Every candidate proposed by a repair is re-checked by `certify` in exact rationa
 
 ## Benchmark study & reproducing figures
 
-The study covers Maros-Meszaros QPs, a CBLIB DIMACS SOCP subset, a min-variance portfolio SOCP family from Ken French industry returns, and a separate Clarabel check on Mittelmann SOCP instances. Full results and limitations are in [REPORT.md](REPORT.md) and [docs/results/quick.md](docs/results/quick.md).
+The study covers Maros-Meszaros QPs (both `quick` 40-problem and `medium` 116-problem profiles), a CBLIB DIMACS SOCP subset, a min-variance portfolio SOCP family from Ken French industry returns, and a separate Clarabel check on Mittelmann SOCP instances. Full results and limitations are in [REPORT.md](REPORT.md), [docs/results/quick.md](docs/results/quick.md), and [docs/results/medium.md](docs/results/medium.md).
 
 ```sh
 certkkt fetch mm cblib french
 certkkt study run --profile quick --workers 4                       # resumable
-certkkt study own-tests --units runs/quick/units.jsonl              # each solver's own stopping rule
-certkkt study report --profile quick --own-tests runs/quick-own/own-tests.jsonl
+certkkt study run --profile medium --suite mm --workers 8           # 116 MM QPs (464 units)
+certkkt study own-tests --units runs/quick/units.jsonl              # re-solve own stopping rules
+certkkt study report --profile medium --units docs/results/medium-units.jsonl
 uv run --with matplotlib python scripts/make_figures.py             # regenerate docs/figures/*.png
 ```
 

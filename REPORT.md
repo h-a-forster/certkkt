@@ -1,9 +1,10 @@
-# certkkt study: report (quick profile)
+# certkkt study: report (quick and medium profiles)
 
-Date: 2026-10-30; own stopping rules (section 2.1) and the Mittelmann check (section 5)
-added 2026-11-13. Profile: `quick` (DESIGN section 5.4). The full profile was started
-and stopped by the maintainer at 348 of 3093 units; nothing here comes from it (see
-AGENTS.md). Every number below comes from
+Date: 2026-10-30 (`quick` profile); own stopping rules (section 2.1) and the Mittelmann
+check (section 5) added 2026-11-13; completed `medium` profile (section 7, 464 units on
+116 Maros-Meszaros QPs `<= 50 000` nonzeros) added 2026-12-14. The full profile was
+started and stopped by the maintainer at 348 of 3093 units; nothing here comes from it
+(see AGENTS.md). Every quick-profile number in sections 1–4 comes from
 [docs/results/quick-units.jsonl](docs/results/quick-units.jsonl) (one record per unit)
 and, for the own stopping rules,
 [docs/results/quick-own-tests.jsonl](docs/results/quick-own-tests.jsonl).
@@ -11,7 +12,9 @@ and, for the own stopping rules,
 tables and the certification, own-rule, pairing, float64-versus-exact and
 certificate-level counts into [docs/results/quick.md](docs/results/quick.md); the
 remaining figures (binding measures, gap ranges, repair diagnostics) are direct counts
-over the same records.
+over the same records. Medium-profile numbers in section 7 come from
+[docs/results/medium-units.jsonl](docs/results/medium-units.jsonl) and
+[docs/results/medium.md](docs/results/medium.md).
 
 ## 1. What ran
 
@@ -280,12 +283,11 @@ A separate one-day check (2026-11-13), not part of the quick profile's tables.
 
 ## 6. Limitations
 
-- Quick profile only: small Maros-Meszaros problems (40 of 138, the easy end), 4 of 18
-  CBLIB instances, 6 of 54 portfolio instances. Shares will move on the full sets. The
-  `medium` profile (section 7) extends Maros-Meszaros to the 116 problems up to 50 000
-  nonzeros but has only been smoke-tested, so findings 2 and 4 still rest on the 40
-  smallest files; the 22 largest problems, 14 CBLIB and 48 portfolio instances are not
-  covered by any runnable profile.
+- Scope: sections 1–4 cover the `quick` profile (40 of 138 Maros-Meszaros problems, 4 of
+  18 CBLIB instances, 6 of 54 portfolio instances), and section 7 extends Maros-Meszaros
+  to all 116 problems up to 50 000 nonzeros (`medium` profile, 464 units). The 22 largest
+  Maros-Meszaros problems (`> 50 000` nonzeros), 14 CBLIB and 48 portfolio instances are
+  not covered by any completed profile.
 - The counts describe this instance set exactly. The Wilson intervals are nominal: they
   would apply to a hypothetical exchangeable population of small Maros-Meszaros-like
   QPs, but the instances were selected by file size (the easy end) and families share
@@ -307,42 +309,97 @@ A separate one-day check (2026-11-13), not part of the quick profile's tables.
   PRIMALC5 dual infeasible although it is a feasible, bounded problem; the point OSQP
   returned has exact `max_rel` 5e12.
 
-## 7. Medium profile
+## 7. Medium profile (116 Maros-Meszaros QPs, 464 units)
 
-Added 2026-11-21. **Not yet a result: the profile is defined and smoke-tested, not run.**
-The `medium` profile (DESIGN 5.4) covers every Maros-Meszaros problem with
-nnz(A) + nnz(P) <= 50 000, 116 of 138 (the quick profile's 40 have at most 2 582), x
-{Clarabel, OSQP, SCS, HiGHS} at defaults: 464 units, solver 60 s, 120 s per unit, repairs
-limited to what is left of the unit's time. Selecting by nonzeros rather than file size
-adds the problems the quick profile left out by size, not by difficulty. It was built on a
-machine shared with many other jobs, so only two smoke slices ran (the alphabetically
-first problems, AUG3D to DPKLO1), to test the runner, not to estimate anything; they give
-no shares and the section 2 table is not reproduced for them. Records:
-[docs/results/medium-smoke1-units.jsonl](docs/results/medium-smoke1-units.jsonl)
-(41 units on 12 problems, code at `3198950`, before the timeout fix below) and
-[docs/results/medium-smoke2-units.jsonl](docs/results/medium-smoke2-units.jsonl)
-(40 units on 10 problems, code at `b58cb2b`).
+Completed 2026-12-14 (superseding the earlier 2026-11-21 smoke slices). The `medium`
+profile (DESIGN 5.4) covers every Maros-Meszaros problem with `nnz(A) + nnz(P) <= 50 000`,
+116 of 138 (the quick profile's 40 have at most 2 582), x {Clarabel, OSQP, SCS, HiGHS} at
+solver defaults: 464 units total, with per-unit limits of 60 s solver wall time, 60 s
+repair cap within a 100 s unit budget, and 120 s hard kill. Records:
+[docs/results/medium-units.jsonl](docs/results/medium-units.jsonl) (each unit includes
+`own_test` directly), [docs/results/medium.md](docs/results/medium.md),
+[docs/results/medium.json](docs/results/medium.json), and
+[docs/results/medium-manifest.json](docs/results/medium-manifest.json).
 
-- **Own stopping rule.** No unit claiming optimal failed its own rule in either slice
-  (0 of 30 and 0 of 24 such units; on 6 and 5 OSQP units its primal condition is
-  undetermined, as in section 2.1). Too few units to test finding 2.
-- **Float64 versus exact.** Float64 and exact evaluation of the as-is residuals agreed at
-  1e-4, 1e-6 and 1e-8 on every unit with both (32 and 26 units). Too few units to test
-  finding 4.
-- **As-is shares at 1e-6 and 1e-8 against quick.** Not estimated: the slices are the
-  first problems alphabetically and the machine was loaded, so they say nothing about
-  how the shares move.
-- **What the slices found instead.** 9 of 41 and 14 of 40 units hit the 120 s
-  limit, all before their repairs started (no unit reached the repairs and then timed
-  out): HiGHS on AUG3D and AUG3DC, and every unit on CVXQP1/2/3_M (all 12 in the second
-  slice). For CVXQP*_M the cause is inferred, not timed per unit: their solves are small,
-  and on CVXQP3_L the as-is certification took 1171 s, nearly all in `psd_check`
-  (DESIGN 8). A unit killed during its repairs used to lose its as-is result too; that
-  is fixed, but these units died before it existed. `psd_check` now stops at 60 s
-  (ending "unknown"); after that change a CVXQP1_M unit finished in 100 s with its
-  as-is result. The slices ran before it. Repair outcomes
-  (exact optima, `bounded`) in these slices are budget-bound and not reported.
-- **What the full run needs.**
-  `PROFILE=medium SUITES=mm WORKERS=<n> bash scripts/run_study.sh` on an idle machine
-  (projected from the first slice's 59 s mean unit time: about 7.6 worker-hours,
-  so about 1.9 h of wall time on 4 workers), `study own-tests --profile medium`, and the report.
+- **Versions and run:** Python 3.12.10, gmpy2 2.3.2, numpy 2.5.4, scipy 1.18.1; Clarabel
+  0.11.1, SCS 3.3.1, OSQP 1.1.3, HiGHS 1.15.1 (same locked solver versions as the quick
+  study), single-threaded BLAS per worker (`OMP_NUM_THREADS=OPENBLAS_NUM_THREADS=MKL_NUM_THREADS=1`).
+  Ran on Windows 11 (20 logical CPUs, 8 workers) in 45 min wall time, plus one resumed
+  single-unit rerun (`HUESTIS/highs`, 2 min) after adding a `MemoryError` fallback for
+  dense SuperLU fill-in in `repair.weighted_min_norm` and `sparse.solve_refined`.
+- **Outcomes:** 396 `certified`, 57 `timeout` (all 57 during repairs; 0 before repairs, so
+  all 57 kept their exact `as_is` certificate and `own_test` verdict), 11 `no_solution`
+  (all HiGHS solve errors), and 0 `error`s.
+
+Maros-Meszaros medium profile at solver defaults (`n = 116` problems per solver; nominal
+95% Wilson intervals, see section 6):
+
+| solver | exact optimum after repair | repaired exact (`<= 1e-6`) | claims optimal | broke its own stopping rule | misses certkkt's measure at own default tol | as-is certified at `1e-6` | as-is at `1e-8` |
+|---|---|---|---|---|---|---|---|
+| HiGHS | 54/116 = 47% [38, 56] | 56/116 = 48% [39, 57] | 92/116 = 79% [71, 86] | 1/92 = 1% [0, 6] | 60/92 (1e-7) | 47/116 = 41% [32, 50] | 17/116 = 15% [9, 22] |
+| Clarabel | 40/116 = 34% [26, 44] | 50/116 = 43% [34, 52] | 107/116 = 92% [86, 96] | 0/107 = 0% [0, 3] | 38/107 (1e-8) | 91/116 = 78% [70, 85] | 69/116 = 59% [50, 68] |
+| SCS | 42/116 = 36% [28, 45] | 43/116 = 37% [29, 46] | 114/116 = 98% [94, 100] | 0/114 = 0% [0, 3] | 41/114 (1e-4) | 27/116 = 23% [17, 32] | 10/116 = 9% [5, 15] |
+| OSQP | 33/116 = 28% [21, 37] | 33/116 = 28% [21, 37] | 91/116 = 78% [70, 85] | 0/91 = 0% [0, 4]; 84 undetermined | 31/91 (1e-3) | 8/116 = 7% [4, 13] | 0/116 = 0% [0, 3] |
+
+![Maros-Meszaros medium profile overview](docs/figures/medium_profile_overview.png)
+
+1. **Exact optima and paired comparison.** 60/116 problems reached an exact rational
+   optimum (`gap == 0`) from at least one solver, and 29/116 from all four (56/116 from
+   none within the medium budget). HiGHS still leads at 54/116 (47% [38, 56]) and now
+   significantly outperforms both OSQP (22 problems to 1, exact McNemar `p < 0.001`, Holm
+   `p < 0.001`) and Clarabel (17 to 3, `p = 0.003`, Holm `p = 0.013`); its lead over SCS
+   (17 to 5, `p = 0.017`, Holm `p = 0.068`) and SCS's lead over OSQP (11 to 2, `p = 0.022`,
+   Holm `p = 0.068`) are borderline after Holm correction. As in the quick profile, exact
+   optima come overwhelmingly from `active_set` (168 of 169: 163 `active_set/complementarity`,
+   5 `active_set/threshold`, 1 `snapped@1e-09`). Across all 453 solved units, **0/453**
+   raw float outputs were feasible on both sides as returned (414 `residuals`, 39
+   `primal_feasible`). Post-repair levels over all 464 units: 169 `optimal`, 26 `bounded`
+   (10 `interior`, 9 `snapped`, 7 `fixed`), 29 `dual_feasible`, 14 `primal_feasible`, 158
+   `residuals`, 57 repair timeouts (as-is kept), and 11 HiGHS `no_solution` errors.
+2. **Own stopping rules: one genuine violation found on `QFORPLAN` (HiGHS).** Across all
+   404 optimal-claiming units, Clarabel (`0/107`, max ratio `0.993`), SCS (`0/114`, max
+   ratio `0.99994` on `LISWET2`), and OSQP (`0/91`, max ratio `0.998`; primal condition
+   undetermined on `84/91`, with OSQP's float report passing on all 84) never broke their
+   own stopping rule. **HiGHS broke its own feasibility gate on `1/92` optimal-claiming
+   units (`QFORPLAN`, ratio `6.474`):** HiGHS 1.15.1 returned `Optimal` with reported
+   `max_primal_infeasibility = 9.31e-10` (passing `checkOptimality` on its returned
+   `row_value`), yet evaluating the actual product `A x` on equality row 92 (`rl = ru = 0`,
+   term magnitudes up to `2230`) gives `-6.474e-7` in both exact arithmetic and float64 —
+   a `6.47e-7` row-value drift that exceeds HiGHS's `1e-7` `primal_feasibility_tolerance`
+   by 6.47x. Smaller `row_value` drifts from `A x` (below the `1e-7` threshold) also appear
+   on `QSCAGR25` (`1.68e-8`), `QSCFXM3` (`1.54e-8`), `QISRAEL` (`3.53e-9`), and `QPCBOEI1`
+   (`2.95e-9`). Among units not claiming optimal, all 8 Clarabel `inaccurate` units pass
+   Clarabel's reduced tolerances; all 7 OSQP `inaccurate` units pass on dual residual and
+   gap (primal undetermined); both SCS `inaccurate` units (`LISWET9`, `LISWET12`) and all
+   `time_limit`, `max_iter`, and infeasibility-claim units fail the optimal rule.
+3. **Uniform certkkt measure vs. quick profile.** As-is certification shares drop as
+   problem size grows to 50 000 nonzeros (Clarabel `1e-6`: 93% -> 78%, `1e-8`: 75% -> 59%;
+   HiGHS `1e-6`: 58% -> 41%; SCS `1e-6`: 40% -> 23%; OSQP `1e-6`: 8% -> 7%, `1e-8`: 0% on
+   both). Among optimal-claiming units missing certkkt's measure at each solver's own
+   default tolerance (`60/92` HiGHS, `38/107` Clarabel, `41/114` SCS, `31/91` OSQP), the
+   binding cause remains dual stationarity (`110`) or gap (`43`) far more often than primal
+   feasibility (`5`), with `12` units disqualified by PSD status (`8` `unknown`, `4`
+   `not_psd`).
+4. **Float64 vs. exact residual evaluation still agrees 100%.** On all 453 units with a
+   solution, float64 and exact evaluation agreed on `max_rel <= eps` at `1e-4`, `1e-6`,
+   and `1e-8` (`0/453` disagreements; largest `|log10(float64 / exact)| = 0.15`; largest
+   absolute difference `3.1e-5`; near-threshold counts within 2x of `eps`: 33 at `1e-4`,
+   15 at `1e-6`, 21 at `1e-8`).
+5. **Failure modes, budgets, and PSD checks.**
+   - *Repair budgets and timeouts:* repairs accounted for 11 771 of 13 924 total worker
+     seconds (solve 1 569 s, certify 440 s, own_test 81 s, load 64 s). 125 units exhausted
+     the repair time budget, and 57 hit the 120 s hard limit during repairs (OSQP 20,
+     Clarabel 16, SCS 15, HiGHS 6 — concentrated on `STADAT1/2`, `CVXQP3_M`, `LASER`,
+     `LISWET*`, and `QSIERRA`), with 0 timeouts before repairs.
+   - *Solver failures:* HiGHS returned `no_solution` (`Solve error` / `Not Set`) on 11
+     problems (`DTOC3`, `KSIP`, `LASER`, `MOSARQP1`, `QCAPRI`, `QE226`, `QGROW15`,
+     `QPILOTNO`, `QSHARE1B`, `QSCTAP3`, `STADAT3`) and hit its 60 s `time_limit` on 13
+     more (on `HUESTIS`, `fixed` repair still extracted a valid `bounded` certificate from
+     HiGHS's `time_limit` iterate after adding the `splu` `MemoryError` fallback). OSQP
+     hit `max_iter` on 14 problems, `time_limit` on 1 (`POWELL20`), and reported spurious
+     infeasibility on 3 (`HUES-MOD`, `HUESTIS`, `PRIMALC5`); Clarabel reported
+     `primal_infeasible` on 1 (`POWELL20`).
+   - *PSD checks:* 440 units proved `psd`, 4 proved `not_psd` (`VALUES`, downgrading all
+     dual-based claims as designed), and 8 hit the 60 s `psd_check` wall-time cap
+     (`unknown` on `CVXQP1_M` Clarabel, all 4 `CVXQP2_M` units, and 3 `CVXQP3_M` units),
+     eliminating the pre-repair timeouts observed in the earlier smoke slices.

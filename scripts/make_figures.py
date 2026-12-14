@@ -1,7 +1,8 @@
-"""Generate reproducible publication-grade figures from the committed quick study results.
+"""Generate reproducible publication-grade figures from the committed study results.
 
-Reads only ``docs/results/quick-units.jsonl`` and ``docs/results/quick-own-tests.jsonl``
-and writes 300 DPI PNGs to ``docs/figures/`` using the colorblind-safe Okabe-Ito palette.
+Reads ``docs/results/quick-units.jsonl``, ``docs/results/quick-own-tests.jsonl``, and
+``docs/results/medium-units.jsonl`` and writes 300 DPI PNGs to ``docs/figures/`` using
+the colorblind-safe Okabe-Ito palette.
 
 Run without modifying ``uv.lock``::
 
@@ -22,6 +23,7 @@ import numpy as np
 from certkkt.report import (
     asis_ok,
     asis_rel,
+    broke_own_rule,
     default_tol,
     exactly_optimal,
     float_max_rel,
@@ -570,10 +572,253 @@ def make_float_vs_exact_and_levels(records: list[dict], out_path: Path) -> None:
     plt.close(fig)
 
 
+def make_medium_overview(records: list[dict], out_path: Path) -> None:
+    """Figure 4: Medium profile (n=116 Maros-Meszaros QPs <= 50k nnz) — certification,
+    repair outcomes, inconclusive/timeout rates, and own-rule verification."""
+    mm = [r for r in records if r["suite"] == "mm" and r["tol"] == "default"]
+    solvers = ["highs", "clarabel", "scs", "osqp"]
+    n_solvers = len(solvers)
+    n_probs = len(mm) // n_solvers if n_solvers else 0
+
+    fig, (ax1, ax2) = plt.subplots(
+        1, 2, figsize=(14.0, 6.2), gridspec_kw={"width_ratios": [1.05, 1.22]}
+    )
+    fig.subplots_adjust(left=0.075, right=0.98, top=0.77, bottom=0.24, wspace=0.23)
+
+    y_base = np.arange(n_solvers)[::-1]
+
+    # --- Panel A: Exact-rational certification rates with nominal 95% Wilson CIs ---
+    bar_h = 0.24
+    metrics = [
+        ("As-is certified (1e-6)", lambda r: asis_ok(r, "1e-6"), OI["sky"], bar_h),
+        ("Repaired exact (1e-6)", lambda r: repaired_ok(r, "1e-6"), OI["blue"], 0.0),
+        ("Exact optimum (gap = 0)", exactly_optimal, OI["green"], -bar_h),
+    ]
+
+    for label, pred, color, offset in metrics:
+        pcts, lo_errs, hi_errs, counts = [], [], [], []
+        for s in solvers:
+            sub = [r for r in mm if r["solver"] == s]
+            n = len(sub)
+            k = sum(pred(r) for r in sub)
+            lo, hi = wilson(k, n)
+            p = 100.0 * k / n
+            pcts.append(p)
+            lo_errs.append(p - 100.0 * lo)
+            hi_errs.append(100.0 * hi - p)
+            counts.append((k, n))
+        ys = y_base + offset
+        ax1.barh(
+            ys,
+            pcts,
+            height=bar_h * 0.88,
+            color=color,
+            edgecolor="white",
+            linewidth=0.6,
+            label=label,
+            zorder=3,
+        )
+        ax1.errorbar(
+            pcts,
+            ys,
+            xerr=[lo_errs, hi_errs],
+            fmt="none",
+            ecolor="#333333",
+            elinewidth=1.0,
+            capsize=2.5,
+            zorder=4,
+        )
+        for y, p, hi_e, (k, n) in zip(ys, pcts, hi_errs, counts, strict=True):
+            ax1.text(
+                p + hi_e + 1.8,
+                y,
+                f"{k}/{n}",
+                va="center",
+                ha="left",
+                fontsize=8.4,
+                color="#222222",
+            )
+
+    ax1.set_yticks(y_base)
+    ax1.set_yticklabels([SOLVER_LABELS[s] for s in solvers], fontweight="bold")
+    ax1.set_ylim(-0.55, n_solvers - 0.45)
+    ax1.set_xlim(0, 108)
+    ax1.set_xticks([0, 25, 50, 75, 100])
+    ax1.set_xticklabels(["0%", "25%", "50%", "75%", "100%"])
+    ax1.set_xlabel(f"Share of problems (n = {n_probs}, nominal 95% Wilson CI)")
+    ax1.set_title("A. Certification rates (as-is vs. repaired)", loc="left", pad=28)
+    ax1.grid(axis="x", color="#E6E6E6", linestyle="-", linewidth=0.7, zorder=0)
+    ax1.legend(
+        loc="lower left",
+        bbox_to_anchor=(0.0, 1.01),
+        ncol=3,
+        fontsize=8.1,
+        columnspacing=0.9,
+        handletextpad=0.45,
+        frameon=False,
+    )
+
+    # --- Panel B: Full outcome & certificate breakdown + own-rule verdicts ---
+    cats = [
+        ("optimal", "Exact optimum", OI["green"]),
+        ("bounded", "Exact bounded", OI["blue"]),
+        ("one_sided", "One-sided exact", OI["sky"]),
+        ("residuals", "Residuals only", OI["lightgray"]),
+        ("timeout", "Repair timeout", OI["orange"]),
+        ("no_solution", "No solution", OI["vermilion"]),
+    ]
+
+    def classify(r: dict) -> str:
+        out = r.get("outcome")
+        if out == "no_solution":
+            return "no_solution"
+        if out == "timeout":
+            return "timeout"
+        lv = (r.get("best") or {}).get("level")
+        if lv in ("optimal", "bounded", "residuals"):
+            return lv
+        if lv in ("primal_feasible", "dual_feasible"):
+            return "one_sided"
+        return "no_solution"
+
+    solver_counts: list[tuple[str, int, dict[str, int]]] = []
+    for s in solvers:
+        sub = [r for r in mm if r["solver"] == s]
+        cnt = {c[0]: 0 for c in cats}
+        for r in sub:
+            cnt[classify(r)] += 1
+        solver_counts.append((s, len(sub), cnt))
+
+    for idx_cat, (ckey, clabel, ccolor) in enumerate(cats):
+        lefts, widths = [], []
+        for _s, n, cnt in solver_counts:
+            prev = sum(cnt[cats[j][0]] for j in range(idx_cat))
+            lefts.append(100.0 * prev / n)
+            widths.append(100.0 * cnt[ckey] / n)
+        ax2.barh(
+            y_base,
+            widths,
+            left=lefts,
+            height=0.58,
+            color=ccolor,
+            edgecolor="white",
+            linewidth=0.7,
+            label=clabel,
+            zorder=3,
+        )
+        for y, left, w, (_s, _n, cnt) in zip(y_base, lefts, widths, solver_counts, strict=True):
+            cval = cnt[ckey]
+            if w >= 3.2:
+                txt_color = "white" if ckey in ("optimal", "bounded", "no_solution") else "#222222"
+                fsize = 8.4 if w >= 6.0 else 7.4
+                ax2.text(
+                    left + w / 2,
+                    y,
+                    f"{cval}",
+                    ha="center",
+                    va="center",
+                    fontsize=fsize,
+                    fontweight="bold",
+                    color=txt_color,
+                    zorder=4,
+                )
+
+    # Right-hand own-rule summary column beside each stacked bar
+    ax2.text(
+        103.5,
+        n_solvers - 0.38,
+        "Own rule (claims opt.)",
+        ha="left",
+        va="bottom",
+        fontsize=8.3,
+        fontweight="bold",
+        color="#333333",
+    )
+    for y, s in zip(y_base, solvers, strict=True):
+        claims = [
+            r
+            for r in mm
+            if r["solver"] == s
+            and (r.get("result") or {}).get("status") == "optimal"
+            and own_rule(r) is not None
+        ]
+        broke = sum(broke_own_rule(r) for r in claims)
+        undet = sum(own_rule(r)["passes"] is None for r in claims)
+        if broke:
+            line1 = f"{broke}/{len(claims)} broke"
+            line2 = "(QFORPLAN)"
+            col = OI["vermilion"]
+        elif undet:
+            line1 = f"0/{len(claims)} broke"
+            line2 = f"({undet} undet.*)"
+            col = "#222222"
+        else:
+            line1 = f"0/{len(claims)} broke"
+            line2 = "(all pass)"
+            col = "#222222"
+        ax2.text(
+            103.5,
+            y,
+            f"{line1}\n{line2}",
+            va="center",
+            ha="left",
+            fontsize=8.2,
+            color=col,
+            fontweight="bold" if broke else "normal",
+            linespacing=1.22,
+        )
+
+    ax2.set_yticks(y_base)
+    ax2.set_yticklabels([SOLVER_LABELS[s] for s in solvers], fontweight="bold")
+    ax2.set_ylim(-0.55, n_solvers - 0.12)
+    ax2.set_xlim(0, 138)
+    ax2.spines["bottom"].set_bounds(0, 100)
+    ax2.set_xticks([0, 25, 50, 75, 100])
+    ax2.set_xticklabels(["0%", "25%", "50%", "75%", "100%"])
+    ax2.set_xlabel("Share of 116 problems (labels show exact unit counts)")
+    ax2.xaxis.set_label_coords(50.0 / 138.0, -0.105)
+    ax2.set_title("B. Post-repair outcomes & own-rule verdicts", loc="left", pad=28)
+    ax2.grid(axis="x", color="#E6E6E6", linestyle="-", linewidth=0.7, zorder=0)
+    ax2.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.38, -0.175),
+        ncol=3,
+        fontsize=8.2,
+        columnspacing=1.1,
+        handletextpad=0.5,
+        frameon=True,
+    )
+
+    fig.suptitle(
+        f"Maros-Meszaros medium profile (n = {n_probs} QPs <= 50k nnz, 464 units): "
+        "certification, repairs & own rules",
+        fontsize=12.8,
+        fontweight="bold",
+        y=0.96,
+    )
+    fig.text(
+        0.075,
+        0.025,
+        "Data: medium profile (116 Maros-Meszaros QPs <= 50k nnz, solver defaults, 60 s solver / "
+        "120 s hard limit). All 57 timeouts occurred during repairs (as-is & own-rule kept).\n"
+        "Float64 vs. exact residuals agreed on 453/453 solved units at 1e-4, 1e-6 and 1e-8. "
+        "*OSQP primal condition undetermined on 84/91 "
+        "(internal iterate z not returned; float report passes).",
+        fontsize=8.0,
+        color="#555555",
+        linespacing=1.35,
+    )
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, dpi=300)
+    plt.close(fig)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--units", type=Path, default=Path("docs/results/quick-units.jsonl"))
     ap.add_argument("--own-tests", type=Path, default=Path("docs/results/quick-own-tests.jsonl"))
+    ap.add_argument("--medium-units", type=Path, default=Path("docs/results/medium-units.jsonl"))
     ap.add_argument("--out-dir", type=Path, default=Path("docs/figures"))
     args = ap.parse_args()
 
@@ -583,12 +828,17 @@ def main() -> int:
     merged = merge_own_tests(units, own)
 
     outputs = [
-        (args.out_dir / "mm_solvers_overview.png", make_mm_overview),
-        (args.out_dir / "portfolio_tol_sweep.png", make_portfolio_sweep),
-        (args.out_dir / "float_vs_exact_and_levels.png", make_float_vs_exact_and_levels),
+        (args.out_dir / "mm_solvers_overview.png", make_mm_overview, merged),
+        (args.out_dir / "portfolio_tol_sweep.png", make_portfolio_sweep, merged),
+        (args.out_dir / "float_vs_exact_and_levels.png", make_float_vs_exact_and_levels, merged),
     ]
-    for path, fn in outputs:
-        fn(merged, path)
+    if args.medium_units.exists():
+        medium_records = read_records(args.medium_units)
+        outputs.append(
+            (args.out_dir / "medium_profile_overview.png", make_medium_overview, medium_records)
+        )
+    for path, fn, recs in outputs:
+        fn(recs, path)
         print(f"wrote {path}")
     return 0
 

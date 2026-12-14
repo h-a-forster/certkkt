@@ -492,7 +492,7 @@ def solve_refined(
         return []
     try:
         lu = spla.splu(sp.csc_matrix(mat.to_scipy()))
-    except RuntimeError:  # exactly singular in floating point
+    except (RuntimeError, MemoryError):  # singular or dense fill-in exhausted memory
         return None
     x = [ZERO] * n
     r = list(rhs)

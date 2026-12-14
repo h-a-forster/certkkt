@@ -135,10 +135,10 @@ def repair(
         except BudgetExceeded as exc:
             notes[mth] = f"budget: {exc}"
             new = []
-        except (ArithmeticError, ValueError) as exc:
+        except (ArithmeticError, ValueError, MemoryError) as exc:
             if mth == "as_is":
                 raise
-            # Float steps can overflow on wild input; only this method's candidates are lost.
+            # Float steps can overflow or exhaust memory on dense fill-in; drop this method.
             notes[mth] = f"failed: {type(exc).__name__}: {exc}"
             new = []
         seconds[mth] = time.perf_counter() - t0
@@ -259,7 +259,7 @@ def weighted_min_norm(
     shift = 1e-13 * max(float(M.diagonal().max(initial=0.0)), 1e-300)
     try:
         lu = spla.splu(M + shift * sp.identity(k, format="csc"))
-    except RuntimeError:
+    except (RuntimeError, MemoryError):
         lu = None
     d: dict[int, Any] = {}
     resid = list(rhs)

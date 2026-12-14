@@ -80,9 +80,9 @@ the float-only CBF reader (REPORT section 5).
 
 The `medium` profile (DESIGN 5.4: the 116 Maros-Meszaros problems up to 50 000
 nonzeros, defaults, 120 s per unit) replaces the full profile for Maros-Meszaros; run it
-with `PROFILE=medium SUITES=mm WORKERS=<n> bash scripts/run_study.sh`, then `study
-own-tests --profile medium` and `study report --profile medium --own-tests
-runs/medium-own/own-tests.jsonl`. It has not been run in full yet.
+with `certkkt study run --profile medium --suite mm --workers <n>` (each unit records
+`own_test` directly), then `certkkt study report --profile medium`. Completed results are
+committed in `docs/results/medium*` and reported in REPORT section 7.
 
 Do not launch the full profile as designed (see Status). `bash scripts/run_study.sh` is
 its launcher (fetch, three-attempt retry loop, log in `runs/longrun.log`, report in
@@ -91,17 +91,21 @@ its launcher (fetch, three-attempt retry loop, log in `runs/longrun.log`, report
 
 ## Status
 
-Status (2026-11-21): v0.1.0 plus own stopping rules and the `medium` profile. Library,
-CLI, plugin and adapters done and tested; quick study run, reported in REPORT.md and
-reproduced by a rerun (`docs/results/quick-rerun.md`); each solver's own stopping rule
+Status (2026-12-14): v0.1.0 plus own stopping rules and completed `medium` profile.
+Library, CLI, plugin and adapters done and tested; quick study run, reported in REPORT.md
+and reproduced by a rerun (`docs/results/quick-rerun.md`); each solver's own stopping rule
 evaluated exactly on all 216 Clarabel, HiGHS, OSQP and SCS quick units
 (`docs/results/quick-own-tests.jsonl`; no unit claiming optimal fails its own rule;
-OSQP's primal condition is undetermined on 29 of its 33, DESIGN 3.5). The full study was
-started and stopped by the maintainer at 348/3093 units (all Maros-Meszaros; 28 hard
-timeouts at 1200 s, all on CVXQP1_L, CVXQP2_L and CVXQP3_L) after 6.4 h, its own
-projection then about 50 more hours; it is not reported. The `medium` profile that
-replaces it for Maros-Meszaros is defined and smoke-tested (REPORT section 7), not yet
-run in full.
+OSQP's primal condition is undetermined on 29 of its 33, DESIGN 3.5). The `medium` profile
+(464 units: 116 Maros-Meszaros QPs `<= 50 000` nonzeros x 4 solvers at defaults) is
+completed and reported in REPORT section 7 (`docs/results/medium*`,
+`docs/figures/medium_profile_overview.png`): 396 certified, 57 repair timeouts (all
+keeping `as_is` and `own_test`), 11 HiGHS `no_solution`, 0 errors; 60/116 exact optima
+(HiGHS 54/116); 0/453 float64-vs-exact threshold disagreements; 1 own-rule violation
+(HiGHS on `QFORPLAN`, 6.47x its `1e-7` primal gate from stale `row_value`). The full
+study was started and stopped by the maintainer at 348/3093 units (all Maros-Meszaros;
+28 hard timeouts at 1200 s, all on CVXQP1_L, CVXQP2_L and CVXQP3_L) after 6.4 h, its own
+projection then about 50 more hours; it is not reported.
 
 The 3093-unit full profile is not runnable as designed, and finishing it is not the plan:
 it needs a redesign (size cap and repair budget), not a resume. Those timeouts came from

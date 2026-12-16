@@ -141,6 +141,18 @@ PROFILES = {
         limits={"mm": Limits(60.0, 60.0, 120.0, unit_seconds=100.0)},
         mm=MEDIUM_MM,
     ),
+    # Maros-Meszaros tolerance sweep (DESIGN 5.4): the 40 quick-profile QPs (<= 100 kB)
+    # across all four tolerances (default, 1e-4, 1e-6, 1e-8) and four QP solvers (640 units).
+    # Sweep tolerances certify as-is + own_test without repairs (repair_sweep=False).
+    "mm-sweep": Profile(
+        name="mm-sweep",
+        tolerances={"mm": TOLERANCES, "cblib": (), "portfolio": (), "mittelmann": ()},
+        mm_max_bytes=100_000,
+        cblib=(),
+        portfolio=(),
+        mittelmann=(),
+        limits={"mm": Limits(60.0, 30.0, 120.0, repair_sweep=False, unit_seconds=100.0)},
+    ),
     "full": Profile(
         name="full",
         tolerances={

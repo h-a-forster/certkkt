@@ -21,13 +21,25 @@ from certkkt.solvers.base import NativeRun, SolverResult
 
 pytestmark = pytest.mark.solver
 
-RULED = ("clarabel", "highs", "osqp", "scs")
+RULED = ("clarabel", "ecos", "highs", "osqp", "scs")
 #: settings that stop each solver after too few iterations to converge
 EARLY = {
     "clarabel": {"max_iter": 2},
+    "ecos": {"max_iters": 2},
     "osqp": {"max_iter": 5},
     "scs": {"max_iters": 5, "acceleration_lookback": 0},
 }
+
+
+def lp():
+    # min -x0 - 2 x1  s.t. x0 + x1 <= 1.5, 0 <= x0 <= 1, 0 <= x1 <= 1
+    p = make_problem(
+        A=[[1, 1], [-1, 0], [0, -1], [1, 0], [0, 1]],
+        b=[1.5, 0, 0, 1, 1],
+        cones=[("nonneg", 5)],
+        q=[-1, -2],
+    )
+    return Instance(problem=p)
 
 
 def _solve(name, inst, settings=None):
@@ -40,7 +52,9 @@ def _solve(name, inst, settings=None):
 
 
 @pytest.mark.parametrize("name", RULED)
-@pytest.mark.parametrize("make", [boxed_qp, conic_qp, socp], ids=["boxed", "conic", "socp"])
+@pytest.mark.parametrize(
+    "make", [lp, boxed_qp, conic_qp, socp], ids=["lp", "boxed", "conic", "socp"]
+)
 def test_converged_runs_pass_their_own_rule_and_match_the_solver_report(name, make):
     res = _solve(name, make())
     assert res.status == "optimal"
@@ -133,13 +147,105 @@ def test_osqp_primal_rule_is_decided_only_when_every_internal_iterate_agrees():
     assert verdict(1.01) is False  # 1e-2 >= every threshold any z in [0, 1] allows
 
 
+def test_highs_lp_basis_and_ipm_without_crossover():
+    # Simplex path (basis_valid=True): absolute primal/dual feasibility + P-D objective error.
+    res = _solve("highs", lp(), {"solver": "simplex"})
+    assert res.status == "optimal"
+    t = own_test(res)
+    assert t.passes is True
+    assert t.diagnostics["basis_valid"] is True
+    assert {c.name for c in t.criteria} == {
+        "primal feasibility",
+        "dual feasibility",
+        "primal-dual objective error",
+    }
+    # Bound violation beyond 1e-7 fails primal feasibility.
+    x = res.native.output["col_value"].copy()
+    x[0] = 2.0
+    t_bad = own_test(_with_output(res, col_value=x))
+    assert t_bad.passes is False and t_bad.binding == "primal feasibility"
+
+    # IPM without crossover (basis_valid=False): all five relative KKT measures.
+    res_ipm = _solve("highs", lp(), {"solver": "ipm", "run_crossover": "off"})
+    assert res_ipm.status == "optimal"
+    t_ipm = own_test(res_ipm)
+    assert t_ipm.passes is True
+    assert t_ipm.diagnostics["basis_valid"] is False
+    assert {c.name for c in t_ipm.criteria} == {
+        "relative primal feasibility",
+        "relative dual feasibility",
+        "relative primal residual",
+        "relative dual residual",
+        "primal-dual objective error",
+    }
+    for c in t_ipm.criteria:
+        key = SELF_REPORT["highs"][c.name]
+        reported = abs(t_ipm.solver_report[key])
+        assert abs(reported - c.value) <= 1e-6 * c.threshold + 1e-9 * reported, (c, reported)
+    # Perturbing row_value breaks relative primal residual.
+    rv = res_ipm.native.output["row_value"].copy()
+    rv[0] += 1e-3
+    t_ipm_bad = own_test(_with_output(res_ipm, row_value=rv))
+    assert t_ipm_bad.passes is False and t_ipm_bad.binding == "relative primal residual"
+
+
+def test_ecos_own_rule_full_and_reduced_tolerances():
+    res = _solve("ecos", socp())
+    assert res.status == "optimal"
+    t = own_test(res)
+    assert t.passes is True and t.level == "full"
+    # Perturbing x by 1e-5 breaks full feastol (1e-8), but passes reduced feastol_inacc (1e-4).
+    x_mid = res.native.output["x"].copy()
+    x_mid[0] += 1e-5
+    r_mid = _with_output(res, x=x_mid)
+    assert own_test(r_mid).passes is False
+    t_red = own_test(dataclasses.replace(r_mid, status="inaccurate"))
+    assert t_red.level == "reduced" and t_red.passes is True
+    # Perturbing x by 1e-2 fails even reduced tolerances.
+    x_far = res.native.output["x"].copy()
+    x_far[0] += 1e-2
+    assert (
+        own_test(dataclasses.replace(_with_output(res, x=x_far), status="inaccurate")).passes
+        is False
+    )
+    # ECOS on an LP with both equality and inequality constraints, and negative gap fails.
+    p_eq = make_problem(
+        A=[[1, 1], [-1, 0], [0, -1]],
+        b=[1, 0, 0],
+        cones=[("zero", 1), ("nonneg", 2)],
+        q=[1, 2],
+    )
+    r_eq = _solve("ecos", Instance(problem=p_eq))
+    assert r_eq.status == "optimal" and own_test(r_eq).passes is True
+    # Negative s'z fails ECOS's gap condition.
+    s_neg = np.full_like(r_eq.native.output["s"], -1.0)
+    z_pos = np.full_like(r_eq.native.output["z"], 1.0)
+    t_neg = own_test(_with_output(r_eq, s=s_neg, z=z_pos))
+    assert t_neg.passes is False
+
+
+def test_highs_lp_offset_and_kkt_tolerance_override():
+    p = make_problem(
+        A=[[1, 1], [-1, 0], [0, -1]],
+        b=[1, 0, 0],
+        cones=[("zero", 1), ("nonneg", 2)],
+        q=[1, 2],
+        r=100,
+    )
+    res = _solve("highs", Instance(problem=p), {"kkt_tolerance": 1e-9})
+    assert res.status == "optimal"
+    t = own_test(res)
+    assert t.passes is True
+    assert all(c.threshold == pytest.approx(1e-9) for c in t.criteria)
+
+
 def test_rule_is_unavailable_rather_than_guessed():
     res = _solve("osqp", boxed_qp(), {"polishing": True})
     with pytest.raises(OwnTestUnavailable):
         own_test(res)
-    ecos = _solve("ecos", socp())
+    no_native = SolverResult("clarabel", "", "optimal", "", x=np.zeros(1), z=np.zeros(1))
     with pytest.raises(OwnTestUnavailable):
-        own_test(ecos)
+        own_test(no_native)
 
 
 def test_clarabel_presolve_rows_are_left_out():

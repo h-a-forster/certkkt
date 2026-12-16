@@ -284,14 +284,21 @@ def markdown(records: list[dict[str, Any]], title: str = "certkkt study") -> str
 
 
 #: The solver's float report of each own-rule criterion, where it gives the same quantity.
-#: OSQP's primal residual is left out: it uses an internal iterate certkkt cannot see.
+#: OSQP's primal residual (internal z) and ECOS's residuals/gap (equilibrated and
+#: tau-homogenized) are left out: they use internal quantities certkkt cannot see.
 SELF_REPORT = {
     "clarabel": {"primal residual": "r_prim", "dual residual": "r_dual"},
     "scs": {"primal residual": "res_pri", "dual residual": "res_dual", "duality gap": "gap"},
     "osqp": {"dual residual": "dual_res", "duality gap": "duality_gap"},
+    "ecos": {},
     "highs": {
         "primal feasibility": "max_primal_infeasibility",
         "dual feasibility": "max_dual_infeasibility",
+        "primal-dual objective error": "primal_dual_objective_error",
+        "relative primal feasibility": "max_relative_primal_infeasibility",
+        "relative dual feasibility": "max_relative_dual_infeasibility",
+        "relative primal residual": "max_relative_primal_residual_error",
+        "relative dual residual": "max_relative_dual_residual_error",
     },
 }
 

@@ -264,6 +264,39 @@ def test_medium_profile_is_maros_meszaros_at_defaults_only(tmp_path):
     assert lim.hard_seconds <= 120 and lim.unit_seconds < lim.hard_seconds
 
 
+def test_mm_sweep_profile_plans_all_four_tolerances_without_sweep_repairs(tmp_path):
+    from certkkt.cli import build_parser
+
+    raw = tmp_path / "data" / "raw" / "mm"
+    raw.mkdir(parents=True)
+    qps = (
+        "NAME TINY\nROWS\n N obj\n G r1\nCOLUMNS\n x1 obj 1 r1 1\n x2 obj 1 r1 1\n"
+        "RHS\n rhs r1 1\nQUADOBJ\n x1 x1 1\n x2 x2 1\nENDATA\n"
+    )
+    with zipfile.ZipFile(raw / "QPDATA1.ZIP", "w") as zf:
+        zf.writestr("TINY.QPS", qps)
+    for extra in ("QPDATA2.ZIP", "QPDATA3.ZIP"):
+        with zipfile.ZipFile(raw / extra, "w"):
+            pass
+    units = study.plan(study.PROFILES["mm-sweep"], ("mm", "cblib", "portfolio"), tmp_path / "data")
+    assert len(units) == 4 * len(study.TOLERANCES) == 16
+    assert {u.suite for u in units} == {"mm"}
+    assert {u.tol for u in units} == set(study.TOLERANCES)
+    lim = study.PROFILES["mm-sweep"].limits_for("mm")
+    assert lim.repair_sweep is False
+    args = build_parser().parse_args(["study", "run", "--profile", "mm-sweep"])
+    assert args.profile == "mm-sweep"
+    # Verify run_unit skips repairs on sweep tolerances and runs them on default.
+    inst = study.load_unit_instance("mm", "TINY", tmp_path / "data")
+    rec_def = study.run_unit(study.Unit("mm", "TINY", "clarabel", "default"), inst, lim, {})
+    rec_tol = study.run_unit(study.Unit("mm", "TINY", "clarabel", "1e-6"), inst, lim, {})
+    assert rec_def["outcome"] == "certified" and "best" in rec_def and "own_test" in rec_def
+    assert rec_tol["outcome"] == "certified_as_is" and "best" not in rec_tol
+    assert rec_tol["own_test"]["passes"] is True
+    rep = markdown([rec_def, rec_tol])
+    assert "| mm | clarabel | 1e-6 |" in rep
+
+
 @pytest.mark.slow
 def test_medium_selection_is_every_problem_up_to_the_cap():
     from certkkt.datasets import mm_nonzeros

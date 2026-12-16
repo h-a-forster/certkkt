@@ -337,12 +337,45 @@ class ECOSAdapter(Adapter):
         G = sp.csc_matrix(fd.A[g_rows]) if len(g_rows) else sp.csc_matrix((0, n))
         h = fd.b[g_rows]
         dims = {"l": len(rows["nonneg"]), "q": _soc_dims(inst)}
+        A_eq = sp.csc_matrix(fd.A[e_rows]) if len(e_rows) else sp.csc_matrix((0, n))
+        b_eq = fd.b[e_rows] if len(e_rows) else np.zeros(0, dtype=np.float64)
         kw: dict[str, Any] = {"verbose": False, **settings}
         if len(e_rows):
-            res = ecos.solve(fd.q, G, h, dims, sp.csc_matrix(fd.A[e_rows]), fd.b[e_rows], **kw)
+            res = ecos.solve(fd.q, G, h, dims, A_eq, b_eq, **kw)
         else:
             res = ecos.solve(fd.q, G, h, dims, **kw)
         info = res["info"]
+        ecos_defaults = {
+            "feastol": 1e-8,
+            "abstol": 1e-8,
+            "reltol": 1e-8,
+            "feastol_inacc": 1e-4,
+            "abstol_inacc": 5e-5,
+            "reltol_inacc": 5e-5,
+        }
+        native = NativeRun(
+            form="conic",
+            data={
+                "c": fd.q,
+                "G": G,
+                "h": h,
+                "A": A_eq,
+                "b": b_eq,
+                "cones": [("nonneg", dims["l"])] + [("soc", d) for d in dims["q"]],
+            },
+            output={
+                "x": as_array(res["x"]),
+                "y": as_array(res["y"]) if len(e_rows) else np.zeros(0, dtype=np.float64),
+                "z": as_array(res["z"]) if len(g_rows) else np.zeros(0, dtype=np.float64),
+                "s": as_array(res["s"]) if len(g_rows) else np.zeros(0, dtype=np.float64),
+            },
+            settings=ecos_defaults | {k: settings[k] for k in ecos_defaults if k in settings},
+            info={
+                k: float(info[k])
+                for k in ("pres", "dres", "gap", "relgap", "pcost", "dcost")
+                if k in info and info[k] is not None
+            },
+        )
         flag = int(info["exitFlag"])
         status = {
             0: "optimal",
@@ -370,6 +403,7 @@ class ECOSAdapter(Adapter):
             objective=float(info["pcost"]) + fd.r,
             iterations=int(info["iter"]),
             solve_time=float(info["timing"]["runtime"]),
+            native=native,
         )
 
 
@@ -464,12 +498,14 @@ class HiGHSAdapter(Adapter):
         }.get(raw, "error")
         sol = h.getSolution()
         info = h.getInfo()
+        basis = h.getBasis()
         native = NativeRun(
             form="highs",
             data={
                 "P": sp.csc_matrix(sp.tril(P)) if P.nnz else sp.csc_matrix((lp.num_col_,) * 2),
                 "P_triangle": "lower",
                 "q": cost,
+                "offset": float(fd.r),
                 "A": A,
                 "col_lower": np.asarray(lp.col_lower_, dtype=np.float64),
                 "col_upper": np.asarray(lp.col_upper_, dtype=np.float64),
@@ -487,15 +523,26 @@ class HiGHSAdapter(Adapter):
                 for k in (
                     "primal_feasibility_tolerance",
                     "dual_feasibility_tolerance",
+                    "primal_residual_tolerance",
+                    "dual_residual_tolerance",
+                    "optimality_tolerance",
                     "kkt_tolerance",
                     "solver",
                 )
             },
             info={
+                "basis_valid": bool(basis.valid),
                 "max_primal_infeasibility": float(info.max_primal_infeasibility),
                 "max_dual_infeasibility": float(info.max_dual_infeasibility),
                 "num_primal_infeasibilities": int(info.num_primal_infeasibilities),
                 "num_dual_infeasibilities": int(info.num_dual_infeasibilities),
+                "max_relative_primal_infeasibility": float(info.max_relative_primal_infeasibility),
+                "max_relative_dual_infeasibility": float(info.max_relative_dual_infeasibility),
+                "max_relative_primal_residual_error": float(
+                    info.max_relative_primal_residual_error
+                ),
+                "max_relative_dual_residual_error": float(info.max_relative_dual_residual_error),
+                "primal_dual_objective_error": float(info.primal_dual_objective_error),
             },
         )
         x = as_array(list(sol.col_value)) if sol.value_valid else None

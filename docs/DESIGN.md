@@ -169,7 +169,8 @@ status claimed: full for `optimal`, reduced for `inaccurate` where the solver de
 | OSQP | `src/auxil.c` `check_termination`, `compute_*_res/_tol`, `compute_obj_val_dual_gap` (C 1.0.0, bundled by osqp-python 1.1.3); defaults `include/public/osqp_api_constants.h` | inf-norms: `A x - z`, `P x + q + A'y`, gap `x'Px + q'x + S(y)`, each `< eps_abs + eps_rel * max(...)` of its terms; `eps = 1e-3`; 10x for "solved inaccurate" |
 | SCS | `src/scs.c` `has_converged`, `populate_residual_struct` (C 3.3.1 at cc244eb, bundled by scs-python 3.3.1); defaults `include/glbopts.h` | inf-norms: `A x + s - b`, `P x + A'y + c`, gap `|x'Px + c'x + b'y|`, each `< eps_abs + eps_rel * max(...)`; `eps = 1e-4` |
 | Clarabel | `src/solver/implementations/default/info.rs` `update`, `is_solved`; `residuals.rs`; `presolver.rs` (Clarabel.rs 0.11.1) | 2-norm residuals over `max(1, ||b||_inf + |x|_2 + |s|_2)` and `max(1, ||q||_inf + |x|_2 + |z|_2)` `< tol_feas`; gap `|p - d| < tol_gap_abs` or `/ max(1, min(|p|, |d|)) < tol_gap_rel`; all `1e-8` (AlmostSolved: `5e-5`, `5e-5`, `1e-4`) |
-| HiGHS | `highs/qpsolver/quass.cpp`, `settings.hpp`; `highs/lp_data/Highs.cpp` `callSolveQp`; `HighsInterface.cpp` `checkOptimality`; `HighsSolution.cpp` `getKktFailures`, `getVariableKktFailures` (1.15.1) | QP path, two stages: the active-set solver stops at a point stationary on its working set (search direction `||p||_2 < 1e-11`, or a zero step) with no multiplier to release beyond `dual_feasibility_tolerance`, on `P + 1e-7 I` (not evaluated); then `checkOptimality` keeps "Optimal" only if no bound is violated by more than `primal_feasibility_tolerance` and no dual has the wrong sign by more than `dual_feasibility_tolerance` (both `1e-7`), else reports a solve error (evaluated) |
+| ECOS | `src/ecos.c` `computeResiduals`, `updateStatistics`, `checkExitConditions`; `include/ecos.h` (ECOS 2.0.10, bundled by ecos 2.0.14) | 2-norm `pres = max(|A x - b| / max(1, max(1, |b|) + |x|), |G x + s - h| / max(1, max(1, |h|) + |x| + |s|)) < feastol`; `dres = |A'y + G'z + c| / max(1, max(1, |c|) + |y| + |z|) < feastol`; `gap = s'z >= 0` with `pcost < 0 or dcost >= -abstol` and `gap < abstol` or `relgap < reltol`; defaults `1e-8` (inaccurate: `1e-4`, `5e-5`, `5e-5`); evaluated unscaled (`tau = 1`) |
+| HiGHS | `highs/qpsolver/quass.cpp`, `settings.hpp`; `highs/lp_data/Highs.cpp` `callSolveQp`; `HighsInterface.cpp` `checkOptimality`; `HighsSolution.cpp` `lpKktCheck`, `getKktFailures`, `getVariableKktFailures`, `computeDualObjectiveValue` (1.15.1) | QP path: active-set working-set stop on `P + 1e-7 I` (not evaluated), then `checkOptimality` keeps "Optimal" only if primal bound and dual sign infeasibilities `<= 1e-7` (evaluated). LP path (`lpKktCheck`): with a valid basis (simplex / IPM+crossover), absolute primal/dual feasibility `<= 1e-7` and relative P-D objective error `|pobj - dobj| / (1 + |pobj| + |dobj|) <= optimality_tolerance` (ignored if `pobj^2, dobj^2 <= tol`); without a basis (IPM without crossover, PDLP), all five relative KKT measures (primal/dual infeasibility, primal/dual residual error against `highs_norm_bounds`/`highs_norm_costs`, and P-D objective error) |
 
 What cannot be evaluated is stated, not guessed:
 
@@ -188,14 +189,18 @@ What cannot be evaluated is stated, not guessed:
 - Clarabel's fourth condition, `kappa/tau <= 1`, is internal to the homogeneous embedding.
   Its 2-norms are bracketed by rational square-root bounds (`SQRT_BITS`); a criterion whose
   bracket straddles the threshold is undetermined.
-- HiGHS's active-set stop tests stationarity, but on its working set, its regularised
-  Hessian and a search-direction norm, none of which it returns, so it is not evaluated.
-  The evaluated gate tests no stationarity or complementarity, and HiGHS turns a failure
-  of it into a solve error, so every returned "Optimal" passes it in floats by
-  construction: the exact evaluation checks only that rounding does not change that. Row
-  activities are evaluated as `A x` exactly; the activities HiGHS returned are checked too
-  and kept as a diagnostic. Its LP paths (simplex, IPM, PDLP) are not modelled.
-- ECOS has no evaluator.
+- HiGHS's QP active-set stop tests stationarity on its working set, regularised Hessian
+  and search-direction norm, none of which it returns, so it is not evaluated. The
+  evaluated QP gate checks bound and sign feasibility (`checkOptimality`); row activities
+  are evaluated as `A x` exactly, with HiGHS's reported `row_value` kept as a diagnostic.
+  On the LP path, `lpKktCheck` keeps `Optimal` up to 100x tolerance violation (logging a
+  warning) before switching to `Unknown`; the exact evaluator checks the 1x KKT tolerances
+  of `getKktFailures`.
+- ECOS evaluates `checkExitConditions` on its internal Ruiz-equilibrated and
+  `tau`-homogenized iterate; neither equilibration factors nor `tau` are returned by
+  `ecos.solve`, so the exact evaluator applies ECOS's formulas to the returned unscaled
+  vectors (`tau = 1`) and records ECOS's own `info` in `solver_report` (excluded from
+  `SELF_REPORT` direct comparison).
 
 `tests/test_own_tests.py` uses the solvers as oracle: on converged runs the exact values
 match each solver's own float report of the same residuals, and runs stopped early by an
@@ -281,6 +286,7 @@ does not change tolerances.
 |---|---|---|---|---|
 | quick | files <= 100 kB (40 problems), default | nql30, qssp30, sched_50_50_orig/scaled, default | 6 instances (K = 10; 2005, 2015, 2025; both L), all four tol | - |
 | medium | nnz(A) + nnz(P) <= 50 000 (116 problems), default | - | - | - |
+| mm-sweep | files <= 100 kB (40 problems), all four tol (`repair_sweep=False`) | - | - | - |
 | full | all 138, all four tol | all 18, all four tol | all 54, all four tol | 7, default |
 
 The medium profile selects by nonzeros, not file size: nnz(A) + nnz(P) of the problem as

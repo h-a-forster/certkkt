@@ -1,5 +1,28 @@
 # certkkt
 
+**In plain English:** Optimization solvers power everything from portfolio allocation and supply-chain scheduling to engineering design. When a floating-point solver finishes and reports `"optimal"`, it really means its own approximate error checks fell below a tolerance—not that the answer is mathematically proven feasible or optimal. In exact arithmetic, raw floating-point outputs almost never satisfy all constraints simultaneously (0 of 243 solved units in the quick benchmark study).
+
+`certkkt` converts linear, quadratic, and second-order cone optimization problems (LP, QP, SOCP) and solver outputs into exact rational numbers, checks every optimality condition with zero rounding error, and repairs near-optimal floating-point answers into machine-checked mathematical proofs:
+- **Repairs turn floats into proofs:** Across Maros-Meszaros QP benchmarks, exact repairs lift **29 of 40** quick and **60 of 116** medium problems to an exact rational optimum (`gap == 0`, with HiGHS leading at 29/40 and 54/116), and certify **72 of 72** portfolio SOCPs with exact two-sided `[dobj, pobj]` bounds.
+- **Float64 checks agree on verdicts, but cannot certify:** Standard float64 evaluation agreed with exact arithmetic on **243/243** quick and **453/453** medium solved units across `1e-4`, `1e-6`, and `1e-8`—exact arithmetic earns its keep by producing rigorous bounds and exact optima rather than just residual scores.
+- **Catches hidden stopping-rule violations:** Checking each solver's own stopping rule across all 464 medium units surfaced **1 genuine violation**—HiGHS on `QFORPLAN`, violating equality row 92 by `6.47×` its `1e-7` primal tolerance while reporting `9.31e-10` from stale row activities.
+
+<details>
+<summary>Key terms (plain English)</summary>
+
+- **LP / QP / SOCP:** Families of convex optimization problems with linear (LP), quadratic (QP), or second-order cone / Euclidean-norm (SOCP) objectives and constraints.
+- **Primal & dual solutions:** Every convex optimization problem has a twin ("dual") problem; any feasible primal solution gives an upper bound on the minimum cost, and any feasible dual solution gives a lower bound.
+- **Duality gap (`pobj - dobj`):** The distance between the primal upper bound and the dual lower bound—when both sides are exactly feasible and the gap is zero, the solution is mathematically proven globally optimal.
+- **KKT conditions:** The exact mathematical equations and inequalities (feasibility, stationarity, and complementary slackness) that a primal-dual pair must satisfy at an optimum.
+- **Exact rational arithmetic:** Representing numbers as exact integer fractions (`gmpy2.mpq` or `fractions.Fraction`) instead of rounded binary decimals so checks cannot be fooled by floating-point drift.
+- **Active-set / interior repair:** Algorithms that take a solver's approximate floating-point answer and solve an exact linear system or nudge variables strictly inside cones to produce a provably feasible rational certificate.
+
+</details>
+
+---
+
+## Technical Overview
+
 **Exact rational-arithmetic optimality certificates and repair for LP, QP and SOCP solutions.**
 
 Floating-point conic and QP solvers report `"optimal"` when their own scaled residuals fall below solver-specific tolerances. In exact arithmetic, raw solver floats are rarely feasible on both sides (**0 of 243** solved units in the quick benchmark study). `certkkt` converts the problem data and primal-dual output to exact rationals, evaluates feasibility, cone membership, positive semidefiniteness of `P`, and the duality gap without rounding error, and repairs near-optimal floats into **machine-checked exact certificates**: either an exact rational optimum (`gap == 0`) or an exact feasible primal-dual pair bracketing the true optimum in `[dobj, pobj]`.
